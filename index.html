@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Created by Fang and Claw 2026 · v2.0 -->
+<!-- Created by Fang and Claw 2026 · v2.1 -->
 <html lang="pt-BR">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -364,6 +364,9 @@ ul.pend { display: grid; gap: 0.35rem; padding-left: 1.1rem; font-size: 0.9rem; 
 .brow .val small { white-space: normal; line-height: 1.25; }
 @media (max-width: 760px) { .brow { grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr) 7rem; } }
 .assinatura .wrap { padding: 0.6rem 0 0.9rem; font-size: 0.78rem; color: var(--muted); text-align: right; }
+.matrix td.tot { text-align: center; font-weight: 600; border-left: 2px solid var(--line); }
+.brow.tot .fill { background: var(--t1); }
+.btrack .lim.ref { opacity: 0.4; }
 </style>
 
 <section id="login" class="login band">
@@ -388,6 +391,7 @@ ul.pend { display: grid; gap: 0.35rem; padding-left: 1.1rem; font-size: 0.9rem; 
     <p id="subtitulo"></p>
     <div class="sessao">
       <button class="tema" type="button" aria-label="Alternar tema claro ou escuro"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg><span></span></button>
+      <button id="modo" class="hbtn" type="button">Faltas em %</button>
       <button id="reg" class="hbtn" type="button">Registro de alterações</button>
       <button id="adm" class="hbtn" type="button" hidden>Administração</button>
       <button id="sair" type="button">Sair</button>
@@ -473,7 +477,7 @@ ul.pend { display: grid; gap: 0.35rem; padding-left: 1.1rem; font-size: 0.9rem; 
     </div>
   </div>
 </main>
-<footer class="assinatura band"><div class="wrap">Created by Fang and Claw 2026 · v2.0</div></footer>
+<footer class="assinatura band"><div class="wrap">Created by Fang and Claw 2026 · v2.1</div></footer>
 <div class="stripe" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 </div>
 <div id="tip" hidden></div>
@@ -508,7 +512,18 @@ document.querySelectorAll(".tema").forEach(b => b.addEventListener("click", () =
 }));
 rotularTema();
 
-// ---------- Acesso: a senha decifra os dados ----------
+let MODO = "n";
+try { if (localStorage.getItem("faltas-modo") === "p") MODO = "p"; } catch (e) {}
+const pctC = (f, carga) => (100 * f / carga).toLocaleString("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + "%";
+function rotularModo() { $("modo").textContent = MODO === "p" ? "Faltas em número" : "Faltas em %"; }
+$("modo").addEventListener("click", () => {
+  MODO = MODO === "p" ? "n" : "p";
+  try { localStorage.setItem("faltas-modo", MODO); } catch (e) {}
+  rotularModo();
+  if (D) { tabela(); if (fichaAtual && $("ficha").open) ficha(fichaAtual); }
+});
+rotularModo();
+
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function abrir(senha) {
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(senha), "PBKDF2", false, ["deriveKey"]);
@@ -518,13 +533,9 @@ async function abrir(senha) {
   return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
 }
 
-// ---------- Regras ----------
-// Bloco FGB + IFA: faltas somadas sobre a carga somada; acima do limite se passar de 25% da carga.
-// AC: cada componente sozinho, mesmo limite (25% da carga do componente).
-// Notas: necessária no 3º trimestre = 17 − (1º + 2º); recuperação se > 10; atenção se > 8.
-//        Com a nota do 3º trimestre lançada: soma final abaixo de 17 = recuperação.
+
 let D, SENHA, C, T, A = [], CIDX = {};
-const TAGS = { AM: "Atestado Médico", DC: "Declaração de Comparecimento", DP: "Declaração dos Pais", EA: "Estudante Atleta",
+const TAGS = { RT: "Compensação RT", AM: "Atestado Médico", DC: "Declaração de Comparecimento", DP: "Declaração dos Pais", EA: "Estudante Atleta",
   EG: "Estudante Gestante", ET: "Estudante Trabalhador", FTE: "Falta de Transporte Escolar", OCO: "Outros Casos Omissos", PGM: "Programa Ganhe o Mundo" };
 const normal = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().split(/\s+/).filter(Boolean).join(" ");
 const dataHora = iso => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("pt-BR") + " " + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); };
@@ -564,11 +575,11 @@ function preparar() {
     const t = T[a.t], comps = porK[a.k] || [], cmp = {};
     for (const e of comps) { const i = CIDX[normal(e.comp)]; if (i !== undefined) cmp[i] = (cmp[i] || 0) + e.qtd; }
     const fal = {}, ac = [], notas = {};
-    let fb = 0, cb = 0, ccb = 0;
+    let fb = 0, cb = 0, ccb = 0, ft = 0, ct = 0;
     for (const [k, v] of Object.entries(a.c)) {
       const i = +k, carga = t.cargas[i];
       const tot = (v[0] || 0) + (v[1] || 0) + (v[2] || 0);
-      fal[i] = tot;
+      fal[i] = tot; ft += tot; ct += carga;
       if (C[i].b === "AC") ac.push({ i, ...situacaoFaltas(tot, cmp[i] || 0, carga) });
       else {
         fb += tot; cb += carga; ccb += cmp[i] || 0;
@@ -584,7 +595,7 @@ function preparar() {
     const quad = freq && nRec ? "evasao" : nRec ? "academico" : freq ? "oculto" : "sem";
     const perto = !freq && (bloco.st === "a" || acA.length > 0);
     const aComp = bloco.comp + acX.reduce((s, x) => s + x.comp, 0);
-    return { ...a, turma: t, fal, ac, acX, acA, notas, nRec, bloco, freq, quad, perto, aComp, cmp, comps, compTotal,
+    return { ...a, turma: t, fal, ac, acX, acA, notas, nRec, bloco, freq, quad, perto, aComp, cmp, comps, compTotal, total: { f: ft, carga: ct, c: compTotal },
       busca: (a.nome + " " + a.id).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase() };
   });
 }
@@ -755,7 +766,8 @@ function ordenar(lista) {
     : o === "id" ? (a, b) => a.id.localeCompare(b.id)
     : (a, b) => QORD[a.quad] - QORD[b.quad] || b.aComp - a.aComp || (b.perto - a.perto) || b.bloco.ef / b.bloco.lim - a.bloco.ef / a.bloco.lim || a.nome.localeCompare(b.nome, "pt-BR"));
 }
-const cpNota = c => c ? `<small class="cp">${num(c)} comp.</small>` : "";
+const vF = (f, carga, lim) => MODO === "p" ? pctC(f, carga) : num(f) + (lim !== undefined ? "/" + num(Math.floor(lim)) : "");
+const cpF = (c, carga) => c ? `<small class="cp">${MODO === "p" ? pctC(c, carga) : num(c)} comp.</small>` : "";
 const colunasDe = (lista, pred) => C.filter(c => pred(c) && lista.some(a => c.i in a.fal));
 const celAluno = a => `<th class="aluno" scope="row">${esc(a.nome)} <span class="selo ${a.quad}">${QUAD[a.quad][0]}</span><small>${esc(a.id)} · ${esc(a.turma.fgb)} / ${esc(a.turma.it)}</small></th>`;
 
@@ -772,19 +784,24 @@ function tabela() {
   if (visao === "freq") {
     const cf = colunasDe(lista, c => c.b !== "AC"), ca = colunasDe(lista, c => c.b === "AC");
     const nf = cf.filter(c => c.b === "FGB").length, ni = cf.length - nf;
-    cab1 = `<th class="grp" rowspan="2">Bloco<br>FGB + IFA</th><th class="grp" colspan="${nf}">FGB: faltas</th>${ni ? `<th class="grp" colspan="${ni}">IFA: faltas</th>` : ""}<th class="grp ac" colspan="${ca.length}">AC: faltas / limite</th>`;
+    const un = MODO === "p" ? "% da carga" : "faltas";     cab1 = `<th class="grp" rowspan="2">Total<br>(todas)</th><th class="grp" rowspan="2">Bloco<br>FGB + IFA</th><th class="grp" colspan="${nf}">FGB: ${un}</th>${ni ? `<th class="grp" colspan="${ni}">IFA: ${un}</th>` : ""}<th class="grp ac" colspan="${ca.length}">AC: ${MODO === "p" ? "% (limite 25%)" : "faltas / limite"}</th>`;
     cab2 = [...cf, ...ca].map(c => `<th class="cmp${c.b === "AC" ? " ac" : ""}" title="${esc(c.n)}">${esc(c.s)}</th>`).join("");
     linhas = vis.map(a => {
-      const b = a.bloco;
+            const b = a.bloco, tt = a.total;
       const quando = ` · dados de ${a.turma.data}`;
-      const bl = `<td class="bl ${b.st}" data-tip="Bloco FGB + IFA: ${num(b.f)} faltas${b.c ? ` (${num(b.c)} já compensadas)` : ""}; limite ${num(Math.floor(b.lim))}${b.comp ? `; ${num(b.comp)} a compensar` : ""}${quando}">${num(b.f)}/${num(Math.floor(b.lim))}${cpNota(b.c)}</td>`;
-      const fx = cf.map((c, k) => `<td class="f${k === 0 ? " b0" : ""}${c.i in a.fal ? "" : " vazio"}"${c.i in a.fal ? ` data-tip="${esc(c.n)}: ${num(a.fal[c.i])} faltas${a.cmp[c.i] ? ` (${num(a.cmp[c.i])} já compensadas)` : ""}${quando}"` : ""}>${c.i in a.fal ? num(a.fal[c.i]) + cpNota(a.cmp[c.i]) : "·"}</td>`).join("");
+      const tot = `<td class="tot" data-tip="Total (todas as disciplinas): ${num(tt.f)} faltas de ${num(tt.carga)} aulas no ano (${pctC(tt.f, tt.carga)})${tt.c ? `; ${num(tt.c)} já compensadas` : ""}. Só informativo${quando}">${MODO === "p" ? pctC(tt.f, tt.carga) : num(tt.f)}${cpF(tt.c, tt.carga)}</td>`;
+      const bl = `<td class="bl ${b.st}" data-tip="Bloco FGB + IFA: ${num(b.f)} faltas (${pctC(b.f, b.carga)})${b.c ? `, ${num(b.c)} já compensadas` : ""}; limite ${num(Math.floor(b.lim))} (25%)${b.comp ? `; ${num(b.comp)} a compensar` : ""}${quando}">${vF(b.f, b.carga, b.lim)}${cpF(b.c, b.carga)}</td>`;
+      const fx = cf.map((c, k) => {
+        if (!(c.i in a.fal)) return `<td class="f vazio${k === 0 ? " b0" : ""}">·</td>`;
+        const cg = a.turma.cargas[c.i];
+        return `<td class="f${k === 0 ? " b0" : ""}" data-tip="${esc(c.n)}: ${num(a.fal[c.i])} faltas de ${num(cg)} aulas (${pctC(a.fal[c.i], cg)})${a.cmp[c.i] ? `, ${num(a.cmp[c.i])} já compensadas` : ""}${quando}">${vF(a.fal[c.i], cg)}${cpF(a.cmp[c.i], cg)}</td>`;
+      }).join("");
       const ax = ca.map((c, k) => {
         const x = a.ac.find(y => y.i === c.i);
         if (!x) return `<td class="f vazio${k === 0 ? " b0" : ""}">·</td>`;
-        return `<td class="f ${x.st}${k === 0 ? " b0" : ""}" data-tip="${esc(c.n)}: ${num(x.f)} faltas${x.c ? ` (${num(x.c)} já compensadas)` : ""}, limite ${num(Math.floor(x.lim))}${x.comp ? `; ${num(x.comp)} a compensar` : ""}${quando}">${num(x.f)}/${num(Math.floor(x.lim))}${cpNota(x.c)}</td>`;
+        return `<td class="f ${x.st}${k === 0 ? " b0" : ""}" data-tip="${esc(c.n)}: ${num(x.f)} faltas (${pctC(x.f, x.carga)})${x.c ? `, ${num(x.c)} já compensadas` : ""}; limite ${num(Math.floor(x.lim))} (25%)${x.comp ? `; ${num(x.comp)} a compensar` : ""}${quando}">${vF(x.f, x.carga, x.lim)}${cpF(x.c, x.carga)}</td>`;
       }).join("");
-      return `<tr data-id="${esc(a.id)}">${celAluno(a)}${bl}${fx}${ax}</tr>`;
+      return `<tr data-id="${esc(a.id)}">${celAluno(a)}${tot}${bl}${fx}${ax}</tr>`;
     }).join("");
     cab1 = `<tr><th class="aluno" rowspan="2">Estudante</th>${cab1}</tr><tr>${cab2}</tr>`;
   } else {
@@ -804,21 +821,29 @@ function tabela() {
       return `<tr data-id="${esc(a.id)}">${celAluno(a)}<td class="qtd${a.nRec ? " tem" : ""}">${a.nRec}</td>${cel}</tr>`;
     }).join("");
   }
-  box.innerHTML = `${visao === "notas" ? `<p class="note" style="margin-bottom:0.5rem">3º: nota lançada (em vermelho, soma final abaixo de 17) ou, em itálico, a nota necessária (vermelho: acima de 10; amarelo: acima de 8).</p>` : `<p class="note" style="margin-bottom:0.5rem">Vermelho: acima do limite (reprova por frequência, salvo compensação); amarelo: 75% do limite ou mais. FGB e IFA contam juntos no bloco. Em verde, as faltas já compensadas: o número mostra o total, e a cor já as desconta.</p>`}
+  box.innerHTML = `${visao === "notas" ? `<p class="note" style="margin-bottom:0.5rem">3º: nota lançada (em vermelho, soma final abaixo de 17) ou, em itálico, a nota necessária (vermelho: acima de 10; amarelo: acima de 8).</p>` : `<p class="note" style="margin-bottom:0.5rem">Vermelho: acima do limite (reprova por frequência, salvo compensação); amarelo: 75% do limite ou mais. FGB e IFA contam juntos no bloco. Em verde, as faltas já compensadas: o número mostra o total, e a cor já as desconta.${MODO === "p" ? " Valores em % da carga anual de cada disciplina: o limite é 25%." : ""} O Total junta todas as disciplinas e é só informativo.</p>`}
     <div class="matrix-box"><table class="matrix"><thead>${cab1}</thead><tbody>${linhas}</tbody></table></div>
     <div class="pager"><button type="button" data-p="-1" ${pagina ? "" : "disabled"}>Anterior</button>
     <span>Página ${pagina + 1} de ${num(paginas)} · ${plural(lista.length, "estudante", "estudantes")}</span>
     <button type="button" data-p="1" ${pagina < paginas - 1 ? "" : "disabled"}>Próxima</button></div>`;
 }
 
-// ---------- Ficha do estudante ----------
+
 function barra(rot, x, extra = "") {
   const lim = Math.floor(x.lim), escala = 2 * x.lim, pl = 50;
   const wEf = Math.min(100, 100 * Math.max(0, x.ef) / escala), wC = Math.min(100 - wEf, 100 * x.c / escala);
   const sub = x.st === "x" ? `${num(x.comp)} a compensar` : `pode faltar mais ${num(Math.max(0, lim - x.ef))}`;
-  const txt = `${x.st === "x" ? `<b>${num(x.f)}/${num(lim)}</b>` : `${num(x.f)}/${num(lim)}`}<small>${x.c ? `${num(x.c)} já compensadas<br>` : ""}${sub}</small>`;
+  const v = MODO === "p" ? `${pctC(x.f, x.carga)} / 25%` : `${num(x.f)}/${num(lim)}`;
+  const txt = `${x.st === "x" ? `<b>${v}</b>` : v}<small>${x.c ? `${num(x.c)} já compensadas<br>` : ""}${sub}</small>`;
   return `<div class="brow ${x.st}" data-tip="${esc(rot)}: ${num(x.f)} faltas${x.c ? `, ${num(x.c)} já compensadas` : ""}; limite ${num(lim)} (25% de ${num(x.carga)} aulas)${extra}"><span class="lbl">${esc(rot)}</span>
     <span class="btrack"><span class="fill" style="width:${wEf}%"></span>${x.c ? `<span class="cmpz" style="left:${wEf}%;width:${wC}%"></span>` : ""}<span class="lim" style="left:${pl}%"></span></span><span class="val">${txt}</span></div>`;
+}
+function barraTotal(t) {
+  const w = Math.min(100, 100 * t.f / (2 * t.carga * (1 - D.regras.freqMin)));
+  const v = MODO === "p" ? pctC(t.f, t.carga) : `${num(t.f)}/${num(t.carga)}`;
+  const sub = MODO === "p" ? `${num(t.f)} de ${num(t.carga)} aulas` : `${pctC(t.f, t.carga)} da carga anual`;
+  return `<div class="brow tot" data-tip="Total (todas as disciplinas): ${num(t.f)} faltas de ${num(t.carga)} aulas no ano (${pctC(t.f, t.carga)}). Só informativo: a regra vale por bloco e por componente de AC."><span class="lbl">Total (todas as disciplinas)</span>
+    <span class="btrack"><span class="fill" style="width:${w}%"></span><span class="lim ref" style="left:50%"></span></span><span class="val">${v}<small>${sub}${t.c ? `<br>${num(t.c)} já compensadas` : ""}</small></span></div>`;
 }
 const triTxt = n => `${n}º trimestre`;
 function linhasCompensacao(a) {
@@ -853,7 +878,7 @@ function ficha(id, editando) {
     const v = a.c[i], s = a.notas[i];
     const sit = !s ? ["–", ""] : s.lanc ? [s.rec ? `soma ${dec(s.soma)}: abaixo de 17` : `soma ${dec(s.soma)}: ok`, s.rec ? "ruim" : "ok"]
       : [`precisa de ${dec(s.nec)}${s.rec ? " (recuperação)" : s.aten ? " (atenção)" : ""}`, s.rec ? "ruim" : s.aten ? "meio" : "ok"];
-    return `<tr><td>${esc(C[i].n)} <small style="color:var(--muted)">${C[i].b}</small></td><td class="num">${dec(v[3])}</td><td class="num">${dec(v[4])}</td><td class="num">${dec(v[5])}</td><td class="${sit[1]}">${sit[0]}</td><td class="num">${num(a.fal[i])}${a.cmp[i] ? ` <small class="cp">${num(a.cmp[i])} comp.</small>` : ""}</td></tr>`;
+    return `<tr><td>${esc(C[i].n)} <small style="color:var(--muted)">${C[i].b}</small></td><td class="num">${dec(v[3])}</td><td class="num">${dec(v[4])}</td><td class="num">${dec(v[5])}</td><td class="${sit[1]}">${sit[0]}</td><td class="num">${MODO === "p" ? pctC(a.fal[i], t.cargas[i]) : num(a.fal[i])}${a.cmp[i] ? ` <small class="cp">${MODO === "p" ? pctC(a.cmp[i], t.cargas[i]) : num(a.cmp[i])} comp.</small>` : ""}</td></tr>`;
   }).join("");
   const ed = editando ? a.comps.find(e => e.id === editando) : null;
   const dlg = $("ficha");
@@ -866,7 +891,8 @@ function ficha(id, editando) {
       </div>
       ${a.obs.map(o => `<p class="obs">${esc(o)}</p>`).join("")}
       <section class="budget"><h3>Faltas e limites</h3>
-        <p class="note">A marca vertical é o limite (25% da carga anual); a barra vai até o dobro do limite. <span class="leg-cmp"></span> faltas já compensadas: o número mostra o total; a cor e os alertas já as descontam.</p>
+        <p class="note">A marca vertical é o limite (25% da carga anual); a barra vai até o dobro do limite. <span class="leg-cmp"></span> faltas já compensadas: o número mostra o total; a cor e os alertas já as descontam. O total junta todas as disciplinas e é só informativo.</p>
+        ${barraTotal(a.total)}
         ${barra("Bloco FGB + IFA", b)}
         ${a.ac.map(x => barra(C[x.i].n, x)).join("")}
       </section>
