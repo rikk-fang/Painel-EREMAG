@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Created by Fang and Claw 2026 · v2.1 -->
+<!-- Created by Fang and Claw 2026 · v2.2 -->
 <html lang="pt-BR">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -414,6 +414,7 @@ ul.pend { display: grid; gap: 0.35rem; padding-left: 1.1rem; font-size: 0.9rem; 
     <div class="adm-info"><b>Modo administração</b> <span id="adm-repo"></span><span id="adm-versao"></span><span id="adm-pend" class="adm-alt" hidden></span></div>
     <div class="adm-acoes">
       <button type="button" id="adm-carregar">Carregar relatórios</button>
+      <button type="button" id="adm-boletins">Carregar boletins</button>
       <button type="button" id="adm-pendencias">Pendências</button>
       <button type="button" id="adm-publicar" class="forte">Publicar</button>
       <button type="button" id="adm-baixar">Baixar arquivo</button>
@@ -477,7 +478,7 @@ ul.pend { display: grid; gap: 0.35rem; padding-left: 1.1rem; font-size: 0.9rem; 
     </div>
   </div>
 </main>
-<footer class="assinatura band"><div class="wrap">Created by Fang and Claw 2026 · v2.1</div></footer>
+<footer class="assinatura band"><div class="wrap">Created by Fang and Claw 2026 · v2.2</div></footer>
 <div class="stripe" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 </div>
 <div id="tip" hidden></div>
@@ -851,7 +852,7 @@ function linhasCompensacao(a) {
   const lista = [...a.comps].sort((x, y) => x.comp.localeCompare(y.comp, "pt-BR") || x.tri - y.tri);
   return `<div class="scroll"><table class="rank comp-tab"><thead><tr><th>Componente</th><th>Trimestre</th><th class="num">Faltas compensadas</th><th>Motivo</th><th>Lançado em</th>${ADM ? "<th></th>" : ""}</tr></thead><tbody>` +
     lista.map(e => `<tr data-cid="${esc(e.id)}"><td>${esc(e.comp)}</td><td>${triTxt(e.tri)}</td><td class="num">${num(e.qtd)}</td>
-      <td><span class="tag" title="${esc(TAGS[e.tag] || e.tag)}">${esc(e.tag)}</span> ${esc(TAGS[e.tag] || "")}</td><td>${dataHora(e.editado || e.quando)}</td>
+      <td><span class="tag" title="${esc(TAGS[e.tag] || e.tag)}">${esc(e.tag)}</span> ${esc(TAGS[e.tag] || "")}${e.bol ? ` <small>· do boletim de ${esc(e.bol)}</small>` : ""}</td><td>${dataHora(e.editado || e.quando)}</td>
       ${ADM ? `<td class="acoes"><button type="button" data-ed="${esc(e.id)}">Editar</button> <button type="button" data-rm="${esc(e.id)}">Remover</button></td>` : ""}</tr>`).join("") + "</tbody></table></div>";
 }
 function formCompensacao(a, e) {
@@ -1415,6 +1416,13 @@ function pendencias() {
     const f = g.a.c[g.i][g.tri - 1] || 0;
     if (g.q > f) p.push(`${g.a.nome} (${g.a.id}) · ${C[g.i].n} · ${g.tri}º trimestre: ${plural(g.q, "falta compensada", "faltas compensadas")}, mas o relatório tem ${plural(f, "falta", "faltas")}.`);
   }
+    const BOL = D.boletins || {};
+  for (const g of Object.values(grupos)) {
+    const b = BOL[g.a.k];
+    if (!b) continue;
+    const fj = b.fj[`${g.i}|${g.tri}`] || 0;
+    if (g.q > fj) p.push(`${g.a.nome} (${g.a.id}) · ${C[g.i].n} · ${g.tri}º trimestre: ${plural(g.q, "falta compensada", "faltas compensadas")} no painel, mas o boletim de ${b.data} tem ${plural(fj, "justificada", "justificadas")}.`);
+  }
   for (const x of D.avisos || []) p.push(x);
   const sem = A.filter(a => a.obs.length);
   if (sem.length) p.push(`${plural(sem.length, "estudante tem", "estudantes têm")} faltas de algum trimestre não lançadas no sistema: ${sem.map(a => a.id).join(", ")}.`);
@@ -1628,7 +1636,174 @@ function aplicarRelatorios() {
   abrirDlg(`${cabDlg("Relatórios aplicados")}<div class="corpo"><p>Pronto. Confira o painel e clique em <b>Publicar</b> quando quiser que todos vejam.</p></div>`);
 }
 $("adm-carregar").addEventListener("click", dlgCarregar);
+// ---------- Boletins (PDF do SIEPE): só as faltas justificadas (FJ) viram compensações ----------
+const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/";
+function carregarPdfjs() {
+  if (window.pdfjsLib) return Promise.resolve();
+  return new Promise((ok, falha) => {
+    const s = document.createElement("script");
+    s.src = PDFJS + "pdf.min.js";
+    s.onload = () => { pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js"; ok(); };
+    s.onerror = () => falha(new Error("não foi possível carregar o leitor de PDF (sem internet?)"));
+    document.head.append(s);
+  });
+}
+async function linhasPdf(buf) {
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise, saida = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const itens = (await (await doc.getPage(p)).getTextContent()).items.filter(x => x.str.trim()), grupos = [];
+    for (const x of itens) {
+      const y = x.transform[5];
+      let g = grupos.find(g => Math.abs(g.y - y) < 2.5);
+      if (!g) grupos.push(g = { y, xs: [] });
+      g.xs.push(x);
+    }
+    grupos.sort((a, b) => b.y - a.y);
+    for (const g of grupos) saida.push(g.xs.sort((a, b) => a.transform[4] - b.transform[4]).map(x => x.str.trim()).join(" ").replace(/\s+/g, " "));
+  }
+  return saida;
+}
+const NT = "(?:-|\\d+(?:[.,]\\d+)?)";
+const RE_BOL = new RegExp(`^(?:(.*?)\\s+)?${NT}\\s+(\\d+)\\s+\\d+\\s+${NT}\\s+(\\d+)\\s+\\d+\\s+${NT}\\s+(\\d+)\\s+\\d+(?:\\s+${NT})*$`);
+function lerBoletins(arq, linhas) {
+  const bols = [];
+  let cur = null, soltas = [], m;
+  for (const l of linhas) {
+    if ((m = /^NOME CIVIL:\s*(.+)$/.exec(l))) { cur = { arq, nome: m[1].trim(), turma: "", data: "", disc: [] }; bols.push(cur); soltas = []; continue; }
+    if (!cur) continue;
+    if ((m = /^TURMA:\s*(\S+)/.exec(l))) { cur.turma = m[1]; continue; }
+    if ((m = /Data de emissão:\s*(\d{2}\/\d{2}\/\d{4})/.exec(l))) cur.data = m[1];
+    if ((m = RE_BOL.exec(l))) {
+      const nome = (m[1] || "").trim(), u = soltas[soltas.length - 1];
+      const cands = nome ? [nome, u && `${u} ${nome}`] : [u, soltas.slice(-2).join(" ")];
+      cur.disc.push({ cands: cands.filter(Boolean), fj: [+m[2], +m[3], +m[4]] });
+      soltas = [];
+    } else if (!/\d/.test(l)) soltas.push(l);
+    else soltas = [];
+  }
+  return bols;
+}
+function compDoBoletim(cands, a) {
+  const meus = Object.keys(a.c).map(Number);
+  for (const c of cands) { const n = normal(c), i = meus.find(i => normal(C[i].n) === n); if (i !== undefined) return i; }
+  for (const c of cands) { const n = normal(c) + " ", xs = meus.filter(i => normal(C[i].n).startsWith(n)); if (xs.length === 1) return xs[0]; }
+}
+function planejarBoletins(bols) {
+  const porK = Object.fromEntries(A.map(a => [a.k, a])), BOL = D.boletins || {}, ja = {};
+  for (const e of D.compensacoes) { const i = CIDX[normal(e.comp)]; if (i !== undefined) ja[`${e.k}|${i}|${e.tri}`] = (ja[`${e.k}|${i}|${e.tri}`] || 0) + e.qtd; }
+  const escolhidos = new Map(), ignorados = [];
+  for (const b of bols) {
+    const rot = `${b.nome} (${b.turma || "sem turma"}, ${b.arq})`;
+    const t = T.find(t => t.fgb === b.turma) || T.find(t => t.id === b.turma.slice(-2));
+    if (!t) { ignorados.push(`${rot}: a turma não está no painel.`); continue; }
+    const a = porK[`${t.id}|${normal(b.nome)}`];
+    if (!a) {
+      const outro = A.find(x => normal(x.nome) === normal(b.nome));
+      ignorados.push(`${rot}: ${outro ? `no painel está na turma ${outro.turma.id}` : "não está nos relatórios atuais"}. Boletim pulado.`);
+      continue;
+    }
+    if (!b.disc.length) { ignorados.push(`${rot}: nenhum componente lido. Boletim pulado.`); continue; }
+    if (BOL[a.k] && b.data && dataNum(b.data) < dataNum(BOL[a.k].data)) { ignorados.push(`${rot}: é mais antigo que o boletim já importado (${BOL[a.k].data}). Boletim pulado.`); continue; }
+    const prev = escolhidos.get(a.k);
+    if (prev) {
+      const maisNovo = dataNum(b.data) > dataNum(prev.b.data);
+      ignorados.push(`${maisNovo ? prev.rot : rot}: boletim repetido, ficou ${maisNovo ? "o mais novo" : "o primeiro"}.`);
+      if (!maisNovo) continue;
+    }
+    escolhidos.set(a.k, { a, b, rot });
+  }
+  const novos = [], acima = [], semComp = [], porTurma = {}, fjSnap = {};
+  let iguais = 0, alemRel = 0, mudou = false;
+  for (const { a, b } of escolhidos.values()) {
+    const st = porTurma[a.turma.id] = porTurma[a.turma.id] || { bol: 0, novos: 0, faltas: 0, iguais: 0, acima: 0 };
+    st.bol++;
+    const fj = {};
+    for (const d of b.disc) {
+      const i = compDoBoletim(d.cands, a);
+      if (i === undefined) { if (d.fj.some(x => x)) semComp.push(`${a.nome} (${a.id}): "${d.cands[0] || "?"}" não existe para o estudante no painel; essas justificadas ficaram de fora.`); continue; }
+      d.fj.forEach((q, ti) => { const c = `${i}|${ti + 1}`; if (q) fj[c] = Math.max(fj[c] || 0, q); });
+    }
+    const chaves = new Set(Object.keys(fj));
+    for (const g of Object.keys(ja)) if (g.startsWith(a.k + "|")) chaves.add(g.slice(a.k.length + 1));
+    for (const c of chaves) {
+      const [i, tri] = c.split("|").map(Number), alvo = fj[c] || 0, tem = ja[`${a.k}|${c}`] || 0;
+      if (alvo > tem) {
+        novos.push({ a, i, tri, qtd: alvo - tem, data: b.data });
+        st.novos++; st.faltas += alvo - tem;
+        if (alvo > ((a.c[i] && a.c[i][tri - 1]) || 0)) alemRel++;
+      } else if (alvo === tem) { iguais++; st.iguais++; }
+      else { acima.push(`${a.nome} (${a.id}) · ${C[i].n} · ${tri}º trimestre: ${num(tem)} no painel, ${num(alvo)} no boletim.`); st.acima++; }
+    }
+    fjSnap[a.k] = { data: b.data, fj };
+    if (JSON.stringify(BOL[a.k] || null) !== JSON.stringify(fjSnap[a.k])) mudou = true;
+  }
+  const datas = [...new Set([...escolhidos.values()].map(x => x.b.data).filter(Boolean))].sort((x, y) => dataNum(x) < dataNum(y) ? -1 : 1);
+  return { lidos: bols.length, usados: escolhidos.size, mudou, ignorados, semComp, novos, acima, iguais, alemRel, porTurma, fjSnap, datas };
+}
 
+let PREVIA_B = null;
+function dlgBoletins() {
+  PREVIA_B = null;
+  const d = abrirDlg(`${cabDlg("Carregar boletins", "Boletim Escolar (.pdf) exportados do SIEPE")}
+    <div class="corpo">
+      <p class="note">Do boletim só são lidas as faltas justificadas (FJ), por componente e trimestre. O painel compara com as compensações que já existem e lança só a diferença, com o motivo RT. Nada é contado duas vezes, e notas e faltas não justificadas não são usadas. Estudantes que não estão nos relatórios do painel têm o boletim pulado.</p>
+      <label class="drop" id="drop-b"><input type="file" id="arqs-b" multiple accept=".pdf"><span>Arraste os PDFs aqui ou clique para escolher (pode mandar vários de uma vez)</span></label>
+      <div id="previa-b" style="min-width:0; display:grid; gap:0.6rem"></div>
+    </div>`);
+  const drop = d.querySelector("#drop-b"), inp = d.querySelector("#arqs-b");
+  drop.addEventListener("dragover", ev => { ev.preventDefault(); drop.classList.add("sobre"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("sobre"));
+  drop.addEventListener("drop", ev => { ev.preventDefault(); drop.classList.remove("sobre"); processarBoletins([...ev.dataTransfer.files]); });
+  inp.addEventListener("change", () => processarBoletins([...inp.files]));
+}
+async function processarBoletins(arquivos) {
+  const box = $("previa-b");
+  if (!arquivos.length) return;
+  box.innerHTML = `<p class="note">Lendo ${plural(arquivos.length, "arquivo", "arquivos")}…</p>`;
+  try {
+    await carregarPdfjs();
+    const bols = [], vazios = [];
+    for (const f of arquivos) {
+      const lidos = lerBoletins(f.name, await linhasPdf(await f.arrayBuffer()));
+      if (!lidos.length) vazios.push(`${f.name}: nenhum boletim encontrado neste arquivo.`);
+      bols.push(...lidos);
+    }
+    const P = planejarBoletins(bols);
+    P.ignorados.unshift(...vazios);
+    PREVIA_B = P;
+    const tur = Object.keys(P.porTurma).sort();
+    const linhas = tur.map(t => { const s = P.porTurma[t]; return `<tr><td><b>${esc(t)}</b></td><td class="num">${num(s.bol)}</td><td class="num">${num(s.novos)}</td><td class="num"><b>${num(s.faltas)}</b></td><td class="num">${num(s.iguais)}</td><td class="num">${num(s.acima)}</td></tr>`; }).join("");
+    const faltas = P.novos.reduce((s, n) => s + n.qtd, 0);
+    const lista = (titulo, itens, aberto) => itens.length ? `<details${aberto ? " open" : ""}><summary>${titulo}</summary><ul class="pend">${itens.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : "";
+    box.innerHTML = `<p>${plural(P.lidos, "boletim lido", "boletins lidos")}${P.datas.length ? ` (emitidos em ${esc(P.datas.join(" e "))})` : ""}, ${plural(P.usados, "usado", "usados")}.
+        ${P.novos.length ? `Vão entrar <b>${plural(faltas, "falta compensada", "faltas compensadas")}</b> em ${plural(P.novos.length, "lançamento novo", "lançamentos novos")}, motivo RT.` : P.usados ? "Nada novo para lançar: o painel já bate com estes boletins." : ""}</p>
+      ${tur.length ? `<div class="scroll"><table class="rank"><thead><tr><th>Turma</th><th class="num">Boletins</th><th class="num">Lançamentos</th><th class="num">Faltas</th><th class="num">Já batiam</th><th class="num">Painel acima</th></tr></thead><tbody>${linhas}</tbody></table></div>` : ""}
+      ${lista(`${plural(P.ignorados.length, "boletim pulado", "boletins pulados")}`, P.ignorados, true)}
+      ${lista(`${plural(P.semComp.length, "componente não encontrado", "componentes não encontrados")}`, P.semComp, true)}
+      ${lista(`${plural(P.acima.length, "caso", "casos")} em que o painel tem mais compensadas que o boletim (nada é apagado; aparecem nas pendências)`, P.acima, false)}
+      ${P.alemRel ? `<p class="obs">Em ${plural(P.alemRel, "caso", "casos")} o boletim tem mais justificadas que as faltas do relatório Rendimento carregado. O boletim é mais novo: carregue os relatórios atualizados para essas faltas aparecerem.</p>` : ""}
+      <div class="botoes">${P.novos.length || P.mudou ? `<button type="button" class="forte" id="aplicar-b">Aplicar</button> ` : ""}<button type="button" data-fechar>Cancelar</button></div>`;
+    const ap = $("aplicar-b");
+    if (ap) ap.addEventListener("click", aplicarBoletins);
+  } catch (e) {
+    box.innerHTML = `<p class="erro">Não foi possível ler: ${esc(e.message)}</p>`;
+  }
+}
+function aplicarBoletins() {
+  const P = PREVIA_B;
+  if (!P) return;
+  const base = "b" + Date.now().toString(36), quando = agoraISO();
+  P.novos.forEach((n, j) => D.compensacoes.push({ id: `${base}-${j}`, k: n.a.k, aluno: n.a.id, nome: n.a.nome, comp: C[n.i].n, tri: n.tri, qtd: n.qtd, tag: "RT", quando, bol: n.data }));
+  D.boletins = Object.assign(D.boletins || {}, P.fjSnap);
+  const faltas = P.novos.reduce((s, n) => s + n.qtd, 0);
+  registrar(`Boletins${P.datas.length ? ` de ${P.datas.join(" e ")}` : ""} importados: ${plural(P.usados, "estudante", "estudantes")} (${Object.keys(P.porTurma).sort().join(", ")}), ${plural(faltas, "falta compensada acrescentada", "faltas compensadas acrescentadas")} em ${plural(P.novos.length, "lançamento", "lançamentos")} (motivo RT)${P.ignorados.length ? `; ${plural(P.ignorados.length, "boletim pulado", "boletins pulados")}` : ""}.`);
+  PREVIA_B = null;
+  ALTERADO++;
+  recalcular();
+  abrirDlg(`${cabDlg("Boletins aplicados")}<div class="corpo"><p>Pronto: ${plural(faltas, "falta compensada acrescentada", "faltas compensadas acrescentadas")}. Confira o painel e clique em <b>Publicar</b> quando quiser que todos vejam.</p></div>`);
+}
+$("adm-boletins").addEventListener("click", dlgBoletins);
+  
 // ---------- Publicar (GitHub) e baixar arquivo ----------
 const RE_DADOS = /<script id="dados" type="application\/json">([\s\S]*?)<\/script>/;
 async function fonteRemota() {
