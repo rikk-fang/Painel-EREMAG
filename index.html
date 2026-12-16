@@ -395,6 +395,8 @@ ul.pend { display: grid; gap: 0.35rem; padding-left: 1.1rem; font-size: 0.9rem; 
 .carr-dots { display: flex; justify-content: center; gap: 0.45rem; }
 .carr-dots button { width: 0.6rem; height: 0.6rem; border-radius: 50%; border: 0; padding: 0; background: var(--line); cursor: pointer; }
 .carr-dots button[aria-current="true"] { background: var(--brand-2); }
+  .m-corpo.com-disc .d-graf { margin-top: var(--alinha, 0px); }
+@media (max-width: 1000px) { .m-corpo.com-disc .d-graf { margin-top: 0; } }
 </style>
 
 <section id="login" class="login band">
@@ -804,7 +806,7 @@ const celAluno = a => `<th class="aluno" scope="row">${esc(a.nome)} <span class=
 
 function tabela() {
     const cdisc = discSel();
-  if (cdisc) return tabelaDisc(cdisc);
+    if (cdisc) { tabelaDisc(cdisc); alinharGraf(); return; }
   const box = $("tabela");
   const termo = tBusca.value.trim().normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const lista = ordenar(ALS_SIT.filter(a => !termo || a.busca.includes(termo)));
@@ -1087,6 +1089,11 @@ function rotularPdf() {
 }
 tDisc.addEventListener("change", () => { pagina = 0; painelDisc(); rotularPdf(); tabela(); });
 tAlerta.addEventListener("change", () => { pagina = 0; tabela(); });
+  function alinharGraf() {
+  const box = $("tabela"), alvo = box.querySelector(".matrix-box, .empty");
+  $("m-corpo").style.setProperty("--alinha", alvo ? Math.round(alvo.getBoundingClientRect().top - box.getBoundingClientRect().top) + "px" : "0px");
+}
+window.addEventListener("resize", () => { if (discSel()) alinharGraf(); });
   let GRAF = "";
 function mostrarGraf(i) {
   const box = $("d-graf"), secs = [...box.querySelectorAll(".carr section")];
