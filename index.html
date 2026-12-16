@@ -385,6 +385,16 @@ ul.pend { display: grid; gap: 0.35rem; padding-left: 1.1rem; font-size: 0.9rem; 
 .matrix.disc td.sit.rec { color: var(--bad-text); font-weight: 600; }
 .matrix.disc td.sit.aten { font-weight: 600; }
 @media (max-width: 1000px) { .m-corpo.com-disc { grid-template-columns: minmax(0, 1fr); } .d-graf { position: static; } }
+  .d-graf .carr { border: 1px solid var(--line); border-radius: 6px; padding: 0.6rem 0.8rem 0.7rem; display: grid; gap: 0.6rem; }
+.d-graf .carr section { border: 0; padding: 0; min-height: 15rem; align-content: start; }
+.carr section h3 { display: none; }
+.carr-nav { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
+.carr-tit { font-family: var(--display); font-weight: 600; font-size: 1.05rem; text-align: center; }
+.carr-nav button { border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 50%; width: 2rem; height: 2rem; font-size: 1.2rem; line-height: 1; cursor: pointer; }
+.carr-nav button:hover { background: var(--track); }
+.carr-dots { display: flex; justify-content: center; gap: 0.45rem; }
+.carr-dots button { width: 0.6rem; height: 0.6rem; border-radius: 50%; border: 0; padding: 0; background: var(--line); cursor: pointer; }
+.carr-dots button[aria-current="true"] { background: var(--brand-2); }
 </style>
 
 <section id="login" class="login band">
@@ -1062,7 +1072,10 @@ function painelDisc() {
   const pm = Math.max(0.0001, ...perda.map(x => x.f / x.cg));
   partes.push(`<section><h3>Carga anual perdida, por turma</h3><div class="hbars">${perda.map(x => `<div class="hbar" data-tip="${esc(x.t.id)}: ${num(x.f)} faltas em ${esc(c.n)}; ${pct(x.f, x.cg)} da carga anual"><span class="lbl">${esc(x.t.id)}</span>
     <span class="track"><span class="fill ${c.b === "AC" ? "ac" : "fgb"}" style="width:${100 * (x.f / x.cg) / pm}%"></span></span><span class="val"><b>${pct(x.f, x.cg)}</b> <small>${num(Math.round(x.f / x.n))}/est.</small></span></div>`).join("")}</div></section>`);
-  box.innerHTML = partes.join("");
+    box.innerHTML = `<div class="carr"><div class="carr-nav"><button type="button" data-g="-1" aria-label="Gráfico anterior">‹</button><span class="carr-tit"></span><button type="button" data-g="1" aria-label="Próximo gráfico">›</button></div>
+    ${partes.join("")}<div class="carr-dots">${partes.map((_, k) => `<button type="button" data-gi="${k}" aria-label="Gráfico ${k + 1}"></button>`).join("")}</div></div>`;
+  const tits = [...box.querySelectorAll(".carr section h3")].map(h => h.textContent);
+  mostrarGraf(Math.max(0, tits.indexOf(GRAF)));
 }
 function rotularPdf() {
   const umaTurma = fTur.value !== "", c = discSel();
@@ -1074,6 +1087,22 @@ function rotularPdf() {
 }
 tDisc.addEventListener("change", () => { pagina = 0; painelDisc(); rotularPdf(); tabela(); });
 tAlerta.addEventListener("change", () => { pagina = 0; tabela(); });
+  let GRAF = "";
+function mostrarGraf(i) {
+  const box = $("d-graf"), secs = [...box.querySelectorAll(".carr section")];
+  if (!secs.length) return;
+  i = (i + secs.length) % secs.length;
+  secs.forEach((s, k) => { s.hidden = k !== i; });
+  GRAF = secs[i].querySelector("h3").textContent;
+  box.querySelector(".carr-tit").textContent = GRAF;
+  box.querySelectorAll(".carr-dots button").forEach((b, k) => b.setAttribute("aria-current", k === i));
+  box.dataset.i = i;
+}
+$("d-graf").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-g], [data-gi]");
+  if (!b) return;
+  mostrarGraf(b.dataset.gi !== undefined ? +b.dataset.gi : +($("d-graf").dataset.i || 0) + +b.dataset.g);
+});
 
 // PDF da disciplina (A4 paisagem), com a mesma senha do painel
 function pdfDisc(t, c) {
