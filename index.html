@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Created by Fang and Claw 2026 · v2.2 -->
+<!-- Created by Fang and Claw 2026 · v2.3 -->
 <html lang="pt-BR">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@300;500;600&family=Barlow:wght@400;500;600&display=swap">
 <style>
-/* Estilo herdado do Monkius (Relatório RT): faixa azul, faixa de filtros, KPIs, leitura de gestão, painéis e matriz. */
+
 :root {
   --brand: #1f438c;
   --brand-2: #2a59c3;
@@ -367,6 +367,24 @@ ul.pend { display: grid; gap: 0.35rem; padding-left: 1.1rem; font-size: 0.9rem; 
 .matrix td.tot { text-align: center; font-weight: 600; border-left: 2px solid var(--line); }
 .brow.tot .fill { background: var(--t1); }
 .btrack .lim.ref { opacity: 0.4; }
+  /* v2.3: visão por disciplina */
+.m-corpo.com-disc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 25rem); gap: 1.1rem; align-items: start; }
+.d-graf { display: grid; gap: 0.8rem; position: sticky; top: 6rem; }
+.d-graf section { border: 1px solid var(--line); border-radius: 6px; padding: 0.7rem 0.8rem; display: grid; gap: 0.5rem; }
+.d-graf h3 { font-size: 1rem; font-weight: 600; }
+.d-graf .hbar, .d-graf .drow, .d-graf .axis { grid-template-columns: 2.6rem minmax(0, 1fr) 5.6rem; }
+.d-graf .cols { height: 9.5rem; gap: 0.35rem; padding-top: 1.2rem; }
+.d-graf .col { font-size: 0.72rem; }
+.dot.t3, .sw.t3 { background: var(--ok); }
+.stk { display: flex; height: 0.85rem; background: var(--track); border-radius: 0 4px 4px 0; overflow: hidden; }
+.stk i { display: block; height: 100%; }
+.stk .r { background: var(--bad); } .stk .a { background: var(--warn); } .stk .o { background: var(--ok); }
+.matrix.disc { width: 100%; }
+.matrix.disc td { text-align: center; }
+.matrix.disc td.sit { text-align: left; white-space: normal; min-width: 11rem; }
+.matrix.disc td.sit.rec { color: var(--bad-text); font-weight: 600; }
+.matrix.disc td.sit.aten { font-weight: 600; }
+@media (max-width: 1000px) { .m-corpo.com-disc { grid-template-columns: minmax(0, 1fr); } .d-graf { position: static; } }
 </style>
 
 <section id="login" class="login band">
@@ -471,14 +489,16 @@ ul.pend { display: grid; gap: 0.35rem; padding-left: 1.1rem; font-size: 0.9rem; 
         <div class="toolbar">
           <div class="field"><label for="t-busca">Buscar estudante</label><input id="t-busca" type="search" placeholder="Nome ou ID"></div>
           <div class="field"><label for="t-ordem">Ordenar por</label><select id="t-ordem"><option value="prio">Prioridade</option><option value="nome">Nome</option><option value="id">ID (turma e chamada)</option></select></div>
+                    <div class="field"><label for="t-disc">Disciplina</label><select id="t-disc"><option value="">Todas</option></select></div>
+          <label class="check" id="t-alerta-box" hidden><input type="checkbox" id="t-alerta"> Só com alerta nesta disciplina</label>
           <div class="abas" role="group" aria-label="Visão da tabela"><button type="button" data-v="freq" aria-pressed="true">Faltas</button><button type="button" data-v="notas" aria-pressed="false">Notas</button></div>
         </div>
-        <div id="tabela"></div>
+        <div id="m-corpo" class="m-corpo"><div id="tabela"></div><aside id="d-graf" class="d-graf" hidden></aside></div>
       </section>
     </div>
   </div>
 </main>
-<footer class="assinatura band"><div class="wrap">Created by Fang and Claw 2026 · v2.2</div></footer>
+<footer class="assinatura band"><div class="wrap">Created by Fang and Claw 2026 · v2.3</div></footer>
 <div class="stripe" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 </div>
 <div id="tip" hidden></div>
@@ -773,6 +793,8 @@ const colunasDe = (lista, pred) => C.filter(c => pred(c) && lista.some(a => c.i 
 const celAluno = a => `<th class="aluno" scope="row">${esc(a.nome)} <span class="selo ${a.quad}">${QUAD[a.quad][0]}</span><small>${esc(a.id)} · ${esc(a.turma.fgb)} / ${esc(a.turma.it)}</small></th>`;
 
 function tabela() {
+    const cdisc = discSel();
+  if (cdisc) return tabelaDisc(cdisc);
   const box = $("tabela");
   const termo = tBusca.value.trim().normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const lista = ordenar(ALS_SIT.filter(a => !termo || a.busca.includes(termo)));
@@ -910,7 +932,243 @@ function ficha(id, editando) {
   if (!dlg.open) dlg.showModal();
 }
 $("ficha").addEventListener("click", ev => { if (ev.target === ev.currentTarget) ev.currentTarget.close(); });
+// ---------- Visão por disciplina (tabela estreita, gráficos ao lado e PDF da disciplina) ----------
+const tDisc = $("t-disc"), tAlerta = $("t-alerta");
+const discSel = () => tDisc.value === "" ? null : C[+tDisc.value];
+const BLOCOS = [["FGB", "Formação Geral Básica"], ["IFA", "Itinerário (IFA)"], ["AC", "Atividades Complementares"]];
+const nomeCurto = c => c.n.length > 22 ? c.s : c.n;
+function montarDisc() {
+  const atual = tDisc.value, presentes = C.filter(c => ALS.some(a => c.i in a.fal));
+  tDisc.innerHTML = `<option value="">Todas</option>` + BLOCOS.map(([b, r]) => {
+    const xs = presentes.filter(c => c.b === b);
+    return xs.length ? `<optgroup label="${r}">${xs.map(c => `<option value="${c.i}">${esc(c.n)}</option>`).join("")}</optgroup>` : "";
+  }).join("");
+  tDisc.value = presentes.some(c => String(c.i) === atual) ? atual : "";
+}
+const acDe = (a, c) => a.ac.find(y => y.i === c.i);
+const efDe = (a, c) => c.b === "AC" ? acDe(a, c).ef : a.fal[c.i] - (a.cmp[c.i] || 0);
+const pesoNota = s => !s ? 3 : s.rec ? 0 : s.aten ? 1 : 2;
+const valNota = s => !s ? 0 : s.lanc ? 17 - s.soma : s.nec;
+function alertaDisc(a, c, notas) {
+  if (notas) { const s = a.notas[c.i]; return !!s && (s.rec || !!s.aten); }
+  const x = acDe(a, c);
+  return !!x && (x.st === "x" || x.st === "a");
+}
+function ordenarDisc(lista, c, notas) {
+  const o = tOrdem.value;
+  if (o !== "prio") return ordenar(lista);
+  return lista.sort(notas ? (a, b) => pesoNota(a.notas[c.i]) - pesoNota(b.notas[c.i]) || valNota(b.notas[c.i]) - valNota(a.notas[c.i]) || a.nome.localeCompare(b.nome, "pt-BR")
+    : (a, b) => efDe(b, c) - efDe(a, c) || b.fal[c.i] - a.fal[c.i] || a.nome.localeCompare(b.nome, "pt-BR"));
+}
+const situacaoTxt = s => !s ? ["–", ""] : s.lanc ? [s.rec ? `soma ${dec(s.soma)}: abaixo de 17` : `soma ${dec(s.soma)}: ok`, s.rec ? "rec" : ""]
+  : [`precisa de ${dec(s.nec)}${s.rec ? " (recuperação)" : s.aten ? " (atenção)" : ""}`, s.rec ? "rec" : s.aten ? "aten" : ""];
+const faltaTri = v => v === null || v === undefined ? "–" : num(v);
 
+function tabelaDisc(c) {
+  const box = $("tabela");
+  const termo = tBusca.value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const ehAC = c.b === "AC", notas = visao === "notas" && !ehAC, so = tAlerta.checked && (ehAC || notas);
+  let lista = ALS_SIT.filter(a => c.i in a.fal && (!termo || a.busca.includes(termo)));
+  if (so) lista = lista.filter(a => alertaDisc(a, c, notas));
+  lista = ordenarDisc(lista, c, notas);
+  $("m-sub").textContent = `${c.n} · ${plural(lista.length, "estudante", "estudantes")} · clique numa linha para abrir a ficha`;
+  const cg0 = lista[0] ? lista[0].turma.cargas[c.i] : 0;
+  let nota;
+  if (notas) nota = `${esc(c.n)}: notas por trimestre. 3º: nota lançada (vermelho: soma final abaixo de 17) ou, em itálico, a nota necessária (vermelho: acima de 10; amarelo: acima de 8).`;
+  else if (ehAC) nota = `${esc(c.n)}: limite de ${num(Math.floor(cg0 * (1 - D.regras.freqMin)))} faltas (25% de ${num(cg0)} aulas). Vermelho: acima do limite; amarelo: 75% do limite ou mais. As compensadas já estão descontadas da cor.${visao === "notas" ? " Atividades Complementares não têm nota: a tabela mostra as faltas." : ""}`;
+  else nota = `${esc(c.n)}: faltas por trimestre. Em FGB e IFA as faltas não reprovam sozinhas: contam no bloco FGB + IFA (última coluna, com a cor do bloco).${tAlerta.checked ? " O filtro \"só com alerta\" vale para Atividades Complementares e para a aba Notas." : ""}`;
+  if (!lista.length) { box.innerHTML = `<p class="note" style="margin-bottom:0.5rem">${nota}</p><p class="empty">Nenhum estudante encontrado${so ? " com alerta nesta disciplina" : ""}.</p>`; return; }
+  const paginas = Math.ceil(lista.length / POR_PAGINA);
+  pagina = Math.min(pagina, paginas - 1);
+  const vis = lista.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA);
+  let cab, linhas;
+  if (notas) {
+    cab = `<th>1º</th><th>2º</th><th>3º</th><th>Situação nas notas</th><th>Faltas</th>`;
+    linhas = vis.map(a => {
+      const v = a.c[c.i], s = a.notas[c.i], [txt, cls] = situacaoTxt(s);
+      const t3 = !s ? `<td class="nec vazio">–</td>` : s.lanc ? `<td class="n3 lanc${s.rec ? " rec" : ""}">${dec(v[5])}</td>` : `<td class="nec pend${s.rec ? " rec" : s.aten ? " aten" : ""}">${dec(s.nec)}</td>`;
+      return `<tr data-id="${esc(a.id)}">${celAluno(a)}<td class="n1">${dec(v[3])}</td><td class="n2">${dec(v[4])}</td>${t3}<td class="sit ${cls}">${txt}</td><td class="f">${num(a.fal[c.i])}${cpF(a.cmp[c.i], a.turma.cargas[c.i])}</td></tr>`;
+    }).join("");
+  } else {
+    cab = `<th>1º</th><th>2º</th><th>3º</th><th>${ehAC ? "Faltas / limite" : "Faltas no ano"}</th><th>% da carga</th><th>Já compensadas</th><th>${ehAC ? "A compensar" : "Bloco FGB + IFA"}</th>`;
+    linhas = vis.map(a => {
+      const v = a.c[c.i], cg = a.turma.cargas[c.i], f = a.fal[c.i], cp = a.cmp[c.i] || 0, x = ehAC ? acDe(a, c) : null, b = a.bloco;
+      const tot = ehAC ? `<td class="bl ${x.st}">${num(f)}/${num(Math.floor(x.lim))}</td>` : `<td class="bl">${num(f)}</td>`;
+      const ult = ehAC ? `<td class="qtd${x.comp ? " tem" : ""}">${x.comp ? num(x.comp) : "–"}</td>` : `<td class="bl ${b.st}" data-tip="Bloco FGB + IFA: ${num(b.f)} faltas; limite ${num(Math.floor(b.lim))}">${vF(b.f, b.carga, b.lim)}</td>`;
+      return `<tr data-id="${esc(a.id)}">${celAluno(a)}<td class="f b0">${faltaTri(v[0])}</td><td class="f">${faltaTri(v[1])}</td><td class="f">${faltaTri(v[2])}</td>${tot}<td class="f">${pctC(f, cg)}</td><td class="f">${cp ? `<small class="cp" style="display:inline">${num(cp)}</small>` : "–"}</td>${ult}</tr>`;
+    }).join("");
+  }
+  box.innerHTML = `<p class="note" style="margin-bottom:0.5rem">${nota}</p>
+    <div class="matrix-box"><table class="matrix disc"><thead><tr><th class="aluno">Estudante</th>${cab}</tr></thead><tbody>${linhas}</tbody></table></div>
+    <div class="pager"><button type="button" data-p="-1" ${pagina ? "" : "disabled"}>Anterior</button>
+    <span>Página ${pagina + 1} de ${num(paginas)} · ${plural(lista.length, "estudante", "estudantes")}</span>
+    <button type="button" data-p="1" ${pagina < paginas - 1 ? "" : "disabled"}>Próxima</button></div>`;
+}
+
+// Gráficos da disciplina (mesmo estilo do Relatório RT), calculados com os filtros do topo
+const media = xs => xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null;
+const decC = v => v === null ? "–" : v.toLocaleString("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+const FAIXAS = ["até 25%", "até 50%", "até 75%", "até 100%", "até 2×", "mais de 2×"];
+function faixasDisc(al, c) {
+  const v = [0, 0, 0, 0, 0, 0];
+  for (const a of al) {
+    const r = efDe(a, c) / (a.turma.cargas[c.i] * (1 - D.regras.freqMin));
+    v[r <= 0.25 ? 0 : r <= 0.5 ? 1 : r < 0.75 ? 2 : r <= 1 ? 3 : r <= 2 ? 4 : 5]++;
+  }
+  return v;
+}
+function mediasDisc(al, c) { return [3, 4, 5].map(k => media(al.map(a => a.c[c.i][k]).filter(v => v !== null && v !== undefined))); }
+function contarNotas(al, c) {
+  const r = { rec: 0, aten: 0, ok: 0, sem: 0 };
+  for (const a of al) { const s = a.notas[c.i]; r[!s ? "sem" : s.rec ? "rec" : s.aten ? "aten" : "ok"]++; }
+  return r;
+}
+function painelDisc() {
+  const c = discSel(), box = $("d-graf");
+  $("m-corpo").classList.toggle("com-disc", !!c);
+  box.hidden = !c;
+  $("t-alerta-box").hidden = !c;
+  if (!c) { box.innerHTML = ""; return; }
+  const al = ALS_SIT.filter(a => c.i in a.fal);
+  const ts = turmasAtuais.filter(t => al.some(a => a.turma === t));
+  const porT = ts.map(t => ({ t, al: al.filter(a => a.turma === t) }));
+  const partes = [];
+  if (c.b !== "AC") {
+    const linhas = porT.map(({ t, al }) => {
+      const m = mediasDisc(al, c), ok = m.filter(v => v !== null);
+      if (!ok.length) return `<div class="drow"><span class="lbl">${esc(t.id)}</span><span class="dtrack"></span><span class="val">sem notas</span></div>`;
+      const lo = Math.min(...ok), hi = Math.max(...ok), dl = ok.length > 1 ? ok[ok.length - 1] - ok[0] : 0;
+      const dots = m.map((v, k) => v === null ? "" : `<span class="dot t${k + 1}" style="left:${v * 10}%"></span>`).join("");
+      return `<div class="drow" data-tip="${esc(t.id)}: média ${m.map((v, k) => `${k + 1}º ${decC(v)}`).join(" · ")}"><span class="lbl">${esc(t.id)}</span>
+        <span class="dtrack"><span class="six" style="left:${D.regras.somaMin / 3 * 10}%"></span><span class="seg" style="left:${lo * 10}%;width:${(hi - lo) * 10}%"></span>${dots}</span>
+        <span class="val"><b>${decC(ok[ok.length - 1])}</b> ${dl ? `<small class="${dl < 0 ? "down" : "up"}">${dl > 0 ? "+" : ""}${decC(dl)}</small>` : ""}</span></div>`;
+    }).join("");
+    partes.push(`<section><h3>Média por trimestre</h3><div class="legend"><span><i class="sw t1"></i>1º</span><span><i class="sw t2"></i>2º</span><span><i class="sw t3"></i>3º</span><span>linha: média ${decC(D.regras.somaMin / 3)} (soma 17)</span></div>
+      <div class="dumb">${linhas}</div><div class="axis"><span></span><div><span>0</span><span>5</span><span>10</span></div><span></span></div></section>`);
+    const stk = porT.map(({ t, al }) => {
+      const r = contarNotas(al, c), n = al.length;
+      return `<div class="hbar" data-tip="${esc(t.id)}: ${num(r.rec)} em recuperação, ${num(r.aten)} em atenção, ${num(r.ok)} em dia, ${num(r.sem)} sem nota"><span class="lbl">${esc(t.id)}</span>
+        <span class="stk"><i class="r" style="width:${100 * r.rec / n}%"></i><i class="a" style="width:${100 * r.aten / n}%"></i><i class="o" style="width:${100 * r.ok / n}%"></i></span>
+        <span class="val"><b>${num(r.rec)}</b> <small>${pct(r.rec, n)}</small></span></div>`;
+    }).join("");
+    partes.push(`<section><h3>Situação nas notas</h3><div class="legend"><span><i class="sw" style="background:var(--bad)"></i>recuperação</span><span><i class="sw" style="background:var(--warn)"></i>atenção</span><span><i class="sw" style="background:var(--ok)"></i>em dia</span><span>cinza: sem nota</span></div>
+      <div class="hbars">${stk}</div><p class="note">O número à direita é quantos estão em recuperação.</p></section>`);
+  }
+  const v = faixasDisc(al, c), mx = Math.max(1, ...v);
+  partes.push(`<section><h3>Faltas em relação ao limite</h3>
+    <p class="note">${c.b === "AC" ? `limite da disciplina: 25% da carga anual. Já descontadas as compensadas.` : `referência: 25% da carga da disciplina. Em FGB e IFA as faltas contam no bloco, não reprovam sozinhas.`}</p>
+    <div class="cols">${v.map((n, k) => `<div class="col q${k}" data-tip="${num(n)} estudantes (${pct(n, al.length)}) ${k < 4 ? `com faltas ${FAIXAS[k]} do limite` : k === 4 ? "acima do limite, até o dobro" : "acima do dobro do limite"}"><span class="n">${num(n)}</span><div class="bar-area"><div class="bar" style="height:${100 * n / mx}%"></div></div><span class="x">${FAIXAS[k]}</span></div>`).join("")}</div></section>`);
+  const perda = porT.map(({ t, al }) => { const f = al.reduce((s, a) => s + a.fal[c.i], 0), cg = t.cargas[c.i] * al.length; return { t, f, cg, n: al.length }; });
+  const pm = Math.max(0.0001, ...perda.map(x => x.f / x.cg));
+  partes.push(`<section><h3>Carga anual perdida, por turma</h3><div class="hbars">${perda.map(x => `<div class="hbar" data-tip="${esc(x.t.id)}: ${num(x.f)} faltas em ${esc(c.n)}; ${pct(x.f, x.cg)} da carga anual"><span class="lbl">${esc(x.t.id)}</span>
+    <span class="track"><span class="fill ${c.b === "AC" ? "ac" : "fgb"}" style="width:${100 * (x.f / x.cg) / pm}%"></span></span><span class="val"><b>${pct(x.f, x.cg)}</b> <small>${num(Math.round(x.f / x.n))}/est.</small></span></div>`).join("")}</div></section>`);
+  box.innerHTML = partes.join("");
+}
+function rotularPdf() {
+  const umaTurma = fTur.value !== "", c = discSel();
+  const ts = turmasAtuais.filter(t => !c || c.i in t.cargas);
+  btnPdf.disabled = !umaTurma;
+  btnPdf.textContent = umaTurma ? (c ? `PDF de ${nomeCurto(c)} · ${T[+fTur.value].id}` : `PDF da turma ${T[+fTur.value].id}`) : "PDF: escolha a turma";
+  btnTodas.textContent = c ? `PDFs de ${nomeCurto(c)} (${plural(ts.length, "turma", "turmas")}, .zip)`
+    : `PDFs de ${turmasAtuais.length === T.length ? "todas as turmas" : plural(turmasAtuais.length, "turma", "turmas")} (.zip)`;
+}
+tDisc.addEventListener("change", () => { pagina = 0; painelDisc(); rotularPdf(); tabela(); });
+tAlerta.addEventListener("change", () => { pagina = 0; tabela(); });
+
+// PDF da disciplina (A4 paisagem), com a mesma senha do painel
+function pdfDisc(t, c) {
+  const al = A.filter(a => a.turma === t && c.i in a.fal).sort((a, b) => a.id.localeCompare(b.id));
+  const ehAC = c.b === "AC", cg = t.cargas[c.i], lim = Math.floor(cg * (1 - D.regras.freqMin));
+  const doc = new window.jspdf.jsPDF({ unit: "mm", format: "a4", orientation: "landscape",
+    encryption: { userPassword: SENHA, ownerPassword: SENHA, userPermissions: ["print", "copy"] } });
+  const W = 297, H = 210, M = 10, CW = W - 2 * M;
+  const fonte = (size, bold) => doc.setFont("helvetica", bold ? "bold" : "normal").setFontSize(size);
+  const txt = (s, x, y, { size = 9, bold = false, color = P.fg, align = "left" } = {}) => { fonte(size, bold).setTextColor(color); doc.text(String(s), x, y, { align }); };
+  const caixa = (x, y, w, h, cor) => doc.setFillColor(cor).rect(x, y, w, h, "F");
+  const faixa = titulo => { caixa(0, 0, W, 13, P.brand); txt(titulo, M, 8.5, { size: 10, bold: true, color: P.white }); };
+
+  caixa(0, 0, W, 24, P.brand);
+  txt(`${D.escola.toUpperCase()}   ·   ${D.etapa.toUpperCase()} ${D.ano}   ·   FREQUÊNCIA E RENDIMENTO POR DISCIPLINA   ·   DADOS DE ${t.data}`, M, 8, { size: 7.5, bold: true, color: P.white });
+  txt(`Turma ${t.id} · ${c.n}`, M, 16, { size: 16, bold: true, color: P.white });
+  txt(`${t.serie}º ano · ${t.fgb} / ${t.it} · ${BLOCOS.find(b => b[0] === c.b)[1]} · carga anual ${cg} aulas · ${ehAC ? `limite de ${lim} faltas (25%)` : "as faltas contam no bloco FGB + IFA (limite 300)"}`, M, 21, { size: 7.5, color: P.white });
+
+  const fTot = al.reduce((s, a) => s + a.fal[c.i], 0), cTot = al.reduce((s, a) => s + (a.cmp[c.i] || 0), 0);
+  const ks = [["Estudantes", num(al.length), "", P.fg], ["Faltas na disciplina", num(fTot), `${pct(fTot, cg * al.length)} da carga · já comp. ${num(cTot)}`, P.fg]];
+  if (ehAC) {
+    const xs = al.map(a => acDe(a, c));
+    ks.push(["Acima do limite", num(xs.filter(x => x.st === "x").length), pct(xs.filter(x => x.st === "x").length, al.length), P.badText],
+      ["Perto do limite", num(xs.filter(x => x.st === "a").length), "75% do limite ou mais", P.fg],
+      ["Faltas a compensar", num(xs.reduce((s, x) => s + x.comp, 0)), "nesta disciplina", P.badText]);
+  } else {
+    const r = contarNotas(al, c), m = mediasDisc(al, c);
+    ks.push(["Em recuperação", num(r.rec), pct(r.rec, al.length), P.badText], ["Em atenção", num(r.aten), `sem nota: ${num(r.sem)}`, P.fg],
+      ["Média 1º · 2º · 3º", m.map(decC).join(" · "), "média da turma por trimestre", P.fg]);
+  }
+  const kw = (CW - (ks.length - 1) * 4) / ks.length;
+  ks.forEach(([r, v, s, cor], k) => {
+    const x = M + k * (kw + 4);
+    doc.setDrawColor(P.line).setLineWidth(0.3).rect(x, 28, kw, 17);
+    txt(r, x + 2.5, 33, { size: 7.5, color: P.muted });
+    txt(v, x + 2.5, 40, { size: 13, bold: true, color: cor });
+    txt(s, x + 2.5, 43.5, { size: 6.5, color: P.muted });
+  });
+
+  // Faltas em relação ao limite (mesmo gráfico do painel)
+  txt(`Faltas em relação ao limite${ehAC ? "" : " (referência: 25% da carga da disciplina)"}`, M, 52, { size: 10, bold: true });
+  const v = faixasDisc(al, c), vmax = Math.max(1, ...v), bw = 14, gap = 6, base = 84, alt = 24, dx = M;
+  v.forEach((n, k) => {
+    const x = dx + 4 + k * (bw + gap), h = alt * n / vmax;
+    caixa(x, base - h, bw, Math.max(0.3, h), k < 3 ? P.muted : k === 3 ? P.warn : P.bad);
+    txt(num(n), x + bw / 2, base - h - 1.5, { size: 7.5, bold: true, align: "center" });
+    txt(FAIXAS[k].replace("×", "x"), x + bw / 2, base + 4, { size: 7, color: P.muted, align: "center" });
+  });
+  doc.setDrawColor(P.line).line(dx, base, dx + 6 * (bw + gap) + 4, base);
+
+  // Situação nas notas (barra empilhada) para FGB e IFA
+  if (!ehAC) {
+    const gx = M + 140, r = contarNotas(al, c), n = Math.max(1, al.length), gw = CW - 140;
+    txt("Situação nas notas", gx, 52, { size: 10, bold: true });
+    let x = gx;
+    [["rec", P.bad, "recuperação"], ["aten", P.warn, "atenção"], ["ok", P.ok, "em dia"], ["sem", P.track, "sem nota"]].forEach(([k, cor]) => { const w = gw * r[k] / n; if (w) caixa(x, 58, w, 7, cor); x += w; });
+    let lx = gx;
+    [["rec", P.bad, "recuperação"], ["aten", P.warn, "atenção"], ["ok", P.ok, "em dia"], ["sem", P.muted, "sem nota"]].forEach(([k, cor, rot]) => {
+      caixa(lx, 69, 3, 3, cor); txt(`${rot}: ${num(r[k])}`, lx + 4.5, 71.6, { size: 7.5 }); lx += 32;
+    });
+    txt("Recuperação: precisa de mais de 10 no 3º trimestre, ou soma final abaixo de 17. Atenção: precisa de mais de 8.", gx, 78, { size: 6.8, color: P.muted });
+  }
+
+  const head = ["Estudante", "Faltas 1º", "2º", "3º", ehAC ? "Faltas/limite" : "Faltas no ano", "% da carga", "Já comp.", ...(ehAC ? ["A compensar"] : ["Bloco FGB+IFA", "Nota 1º", "2º", "3º", "Situação nas notas"])];
+  const body = al.map(a => {
+    const vv = a.c[c.i], f = a.fal[c.i], cp = a.cmp[c.i] || 0, base = [`${a.nome}\n${a.id}`, faltaTri(vv[0]), faltaTri(vv[1]), faltaTri(vv[2])];
+    if (ehAC) { const x = acDe(a, c); return [...base, `${f}/${Math.floor(x.lim)}`, pctC(f, cg), cp || "", x.comp || ""]; }
+    const s = a.notas[c.i];
+    return [...base, f, pctC(f, cg), cp || "", `${a.bloco.f}/${Math.floor(a.bloco.lim)}`, dec(vv[3]), dec(vv[4]), s && s.lanc ? dec(vv[5]) : s ? `nec. ${dec(s.nec)}` : "–", situacaoTxt(s)[0]];
+  });
+  doc.autoTable({
+    startY: 92, margin: { left: M, right: M, top: 18, bottom: 14 }, rowPageBreak: "avoid", head: [head], body: body.length ? body : [["Nenhum estudante."]],
+    styles: { fontSize: 7, cellPadding: 1, textColor: P.fg, lineColor: P.line, lineWidth: 0.1, halign: "center", valign: "middle" },
+    headStyles: { fillColor: P.brand, textColor: P.white, fontStyle: "bold", fontSize: 6.5 },
+    columnStyles: { 0: { halign: "left", cellWidth: 62 }, ...(ehAC ? {} : { 11: { halign: "left", cellWidth: 50 } }) },
+    didParseCell: d => {
+      if (d.section !== "body" || !al.length) return;
+      const a = al[d.row.index], ruim = () => { d.cell.styles.textColor = P.badText; d.cell.styles.fillColor = P.badTint; d.cell.styles.fontStyle = "bold"; }, meio = () => { d.cell.styles.fillColor = P.warnTint; d.cell.styles.fontStyle = "bold"; };
+      if (ehAC && d.column.index === 4) { const st = acDe(a, c).st; if (st === "x") ruim(); else if (st === "a") meio(); }
+      if (ehAC && d.column.index === 7 && acDe(a, c).comp) { d.cell.styles.textColor = P.badText; d.cell.styles.fontStyle = "bold"; }
+      if (!ehAC && d.column.index === 7) { if (a.bloco.st === "x") ruim(); else if (a.bloco.st === "a") meio(); }
+      if (!ehAC && (d.column.index === 10 || d.column.index === 11)) { const s = a.notas[c.i]; if (s && s.rec) ruim(); else if (s && s.aten) meio(); }
+    },
+    willDrawPage: d => { if (d.pageNumber > 1) faixa(`Turma ${t.id} · ${c.n} (continuação)`); },
+  });
+
+  const n = doc.getNumberOfPages();
+  for (let p = 1; p <= n; p++) {
+    doc.setPage(p);
+    txt(`${D.escola} · ${c.n} · Turma ${t.id} · dados de ${t.data} · Os dados vêm do SIEPE; em caso de divergência, vale o SIEPE.`, M, H - 6, { size: 6.5, color: P.muted });
+    txt(`Página ${p} de ${n}`, W - M, H - 6, { size: 6.5, color: P.muted, align: "right" });
+    [2, 3, 2, 3].reduce((x, partes, k) => { caixa(x, H - 3, W * partes / 10, 3, P.flag[k]); return x + W * partes / 10; }, 0);
+  }
+  return doc;
+}
 // ---------- Atualização ----------
 let turmasAtuais = [];
 function atualizar() {
@@ -926,10 +1184,9 @@ function atualizar() {
   graficoQuad(resumo(ALS));
   graficoComp(ALS_SIT);
   tabelaTurmas(turmasAtuais);
-  const umaTurma = fTur.value !== "";
-  btnPdf.disabled = !umaTurma;
-  btnPdf.textContent = umaTurma ? `PDF da turma ${T[+fTur.value].id}` : "PDF: escolha a turma";
-  btnTodas.textContent = `PDFs de ${turmasAtuais.length === T.length ? "todas as turmas" : plural(turmasAtuais.length, "turma", "turmas")} (.zip)`;
+    montarDisc();
+  painelDisc();
+  rotularPdf();
   pagina = 0;
   tabela();
 }
@@ -1147,20 +1404,20 @@ async function comBotao(btn, andamento, tarefa, fim) {
   }
 }
 btnPdf.addEventListener("click", () => {
-  const t = T[+fTur.value];
-  comBotao(btnPdf, "Gerando PDF…", async () => baixarArquivo(`${nomeArq(D.escola)}_Turma_${t.id}_frequencia.pdf`, pdfTurma(t).output("blob")), "PDF baixado");
+    const t = T[+fTur.value], c = discSel();
+  comBotao(btnPdf, "Gerando PDF…", async () => baixarArquivo(c ? `${nomeArq(D.escola)}_Turma_${t.id}_${nomeArq(c.s)}.pdf` : `${nomeArq(D.escola)}_Turma_${t.id}_frequencia.pdf`, (c ? pdfDisc(t, c) : pdfTurma(t)).output("blob")), "PDF baixado");
 });
 btnTodas.addEventListener("click", () => {
   comBotao(btnTodas, "Gerando PDFs…", async () => {
-    const zip = new JSZip();
-    for (let k = 0; k < turmasAtuais.length; k++) {
-      const t = turmasAtuais[k];
-      btnTodas.textContent = `Gerando ${k + 1}/${turmasAtuais.length}…`;
+    const zip = new JSZip(), c = discSel(), ts = turmasAtuais.filter(t => !c || c.i in t.cargas);
+    for (let k = 0; k < ts.length; k++) {
+      const t = ts[k];
+      btnTodas.textContent = `Gerando ${k + 1}/${ts.length}…`;
       await new Promise(r => setTimeout(r));
-      zip.file(`${nomeArq(D.escola)}_Turma_${t.id}_frequencia.pdf`, pdfTurma(t).output("arraybuffer"));
+      zip.file(c ? `${nomeArq(D.escola)}_Turma_${t.id}_${nomeArq(c.s)}.pdf` : `${nomeArq(D.escola)}_Turma_${t.id}_frequencia.pdf`, (c ? pdfDisc(t, c) : pdfTurma(t)).output("arraybuffer"));
     }
     btnTodas.textContent = "Compactando…";
-    baixarArquivo(`${nomeArq(D.escola)}_frequencia_turmas.zip`, await zip.generateAsync({ type: "blob" }));
+    baixarArquivo(c ? `${nomeArq(D.escola)}_${nomeArq(c.s)}_turmas.zip` : `${nomeArq(D.escola)}_frequencia_turmas.zip`, await zip.generateAsync({ type: "blob" }));
   }, ".zip baixado");
 });
 
